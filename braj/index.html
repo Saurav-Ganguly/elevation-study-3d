@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Braj Heritage | Residence elevation study</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../style.css">
+  <script type="importmap">
+    {"imports": {"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+  </script>
+</head>
+<body>
+  <main class="viewer" data-state="loading" data-light="day">
+    <img class="poster" src="./preview.webp" alt="Daylight render of the Braj Heritage elevation">
+    <div class="stage" aria-label="Interactive 3D elevation"></div>
+    <header class="viewer-header">
+      <div><a href="../">All looks</a><h1>Braj Heritage</h1></div>
+      <a class="swap" href="../curvilinear/">Other look <span aria-hidden="true">↗</span></a>
+    </header>
+    <div class="load" role="status"><span>Loading 3D elevation</span><progress aria-label="Model download"></progress></div>
+    <div class="toolbar">
+      <div class="views" role="group" aria-label="Camera view">
+        <button type="button" data-view="Corner" aria-pressed="true">Corner</button>
+        <button type="button" data-view="North" aria-pressed="false">North</button>
+        <button type="button" data-view="East" aria-pressed="false">East</button>
+        <button type="button" data-view="Top" aria-pressed="false">Top</button>
+      </div>
+      <div class="lighting" role="group" aria-label="Lighting">
+        <button type="button" data-mode="day" aria-pressed="true">Day</button>
+        <button type="button" data-mode="dusk" aria-pressed="false">Dusk</button>
+      </div>
+    </div>
+    <p class="gesture">Drag to orbit <span>·</span> <span class="zoom-hint">Scroll to zoom</span><span class="pinch-hint">Pinch to zoom</span></p>
+  </main>
+  <script type="module" src="../viewer.js"></script>
+</body>
+</html>
