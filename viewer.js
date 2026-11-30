@@ -40,6 +40,35 @@ function skyReflection(renderer) {
   return reflection.texture;
 }
 
+function panorama(texture) {
+  const material = new THREE.ShaderMaterial({
+    uniforms: { panoramaMap: { value: texture } },
+    side: THREE.BackSide,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    vertexShader: `
+      varying vec3 direction;
+      void main() {
+        direction = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      #include <common>
+      uniform sampler2D panoramaMap;
+      varying vec3 direction;
+      void main() {
+        vec3 ray = normalize(direction);
+        gl_FragColor = texture2D(panoramaMap, equirectUv(ray));
+        #include <colorspace_fragment>
+      }`,
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 48, 32), material);
+  sky.renderOrder = -1;
+  sky.frustumCulled = false;
+  return sky;
+}
+
 async function start() {
   const dataRequest = fetch('./views.json').then(response => {
     if (!response.ok) throw new Error(`Camera request returned ${response.status}`);
@@ -51,7 +80,9 @@ async function start() {
   });
   const skyRequest = new THREE.TextureLoader().loadAsync('../sky.webp');
   const [data, { scene: model }, daySky] = await Promise.all([dataRequest, modelRequest, skyRequest]);
-  daySky.mapping = THREE.EquirectangularReflectionMapping;
+  daySky.wrapS = THREE.RepeatWrapping;
+  daySky.generateMipmaps = false;
+  daySky.minFilter = THREE.LinearFilter;
   daySky.colorSpace = THREE.SRGBColorSpace;
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
@@ -62,14 +93,15 @@ async function start() {
   stage.append(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = daySky;
+  const background = panorama(daySky);
+  scene.add(background);
   scene.environment = skyReflection(renderer);
   scene.add(model);
   const isBraj = document.title.startsWith('Braj Heritage');
-  const dayExposure = isBraj ? 1.29 : 1.12;
+  const dayExposure = isBraj ? 1.31 : 1.18;
   renderer.toneMappingExposure = dayExposure;
-  const daySun = isBraj ? '#fff1e8' : '#ffdebf';
-  const dayLevel = isBraj ? 3.1 : 2.85;
+  const daySun = isBraj ? '#fff1e8' : '#ffd5b1';
+  const dayLevel = isBraj ? 3.6 : 3.35;
   const sun = new THREE.DirectionalLight(daySun, dayLevel);
   sun.target.position.copy(center);
   sun.position.copy(center).addScaledVector(new THREE.Vector3(...data.sun), 34);
@@ -79,11 +111,20 @@ async function start() {
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.00018;
   sun.shadow.normalBias = 0.025;
-  const fill = new THREE.HemisphereLight('#deebff', '#c2a990', 1.28);
-  const dayEast = isBraj ? 1.84 : 0.53;
+  const dayFill = 0.59;
+  const fill = new THREE.HemisphereLight('#deebff', '#c2a990', dayFill);
+  const dayEast = isBraj ? 2.55 : 0.43;
   const eastFill = new THREE.DirectionalLight('#c6deff', dayEast);
   eastFill.target.position.copy(center);
   eastFill.position.copy(center).add(new THREE.Vector3(22, 12, 1));
+  if (isBraj) {
+    eastFill.castShadow = true;
+    eastFill.shadow.mapSize.set(2048, 2048);
+    Object.assign(eastFill.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 0.5, far: 55 });
+    eastFill.shadow.camera.updateProjectionMatrix();
+    eastFill.shadow.bias = -0.00015;
+    eastFill.shadow.normalBias = 0.025;
+  }
   scene.add(sun, sun.target, fill, eastFill, eastFill.target);
 
   const windows = new Set();
@@ -93,14 +134,14 @@ async function start() {
     if (node.name.startsWith('Site_tree')) trees.push(node);
     if (!node.isMesh) return;
     const glass = node.material.transparent;
-    node.castShadow = !glass;
+    const cornerGlass = node.material.name === 'Corner glass';
+    node.castShadow = !glass || cornerGlass;
     node.receiveShadow = true;
-    node.material.envMapIntensity = glass ? 0.72 : 0.46;
+    node.material.envMapIntensity = glass ? 0.22 : 0.32;
     if (glass) {
-      node.material.envMap = daySky;
       glazing.add(node.material);
     }
-    if (node.material.name === 'Window glass') windows.add(node.material);
+    if (cornerGlass || node.material.name === 'Window glass') windows.add(node.material);
   });
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.075, 160);
@@ -114,11 +155,16 @@ async function start() {
   let applyingPreset = false;
   let pendingFrame = 0;
 
+  function draw() {
+    background.position.copy(camera.position);
+    renderer.render(scene, camera);
+  }
+
   function render() {
     if (pendingFrame) return;
     pendingFrame = requestAnimationFrame(() => {
       pendingFrame = 0;
-      renderer.render(scene, camera);
+      draw();
     });
   }
 
@@ -165,18 +211,18 @@ async function start() {
   function setLighting(mode) {
     const dusk = mode === 'dusk';
     viewer.dataset.light = mode;
-    scene.background = dusk ? null : daySky;
+    background.visible = !dusk;
     sun.color.set(dusk ? '#ffc18d' : daySun);
     sun.intensity = dusk ? 0.29 : dayLevel;
     fill.color.set(dusk ? '#9bbaff' : '#deebff');
-    fill.intensity = dusk ? 0.42 : 1.28;
+    fill.intensity = dusk ? 0.42 : dayFill;
     eastFill.intensity = dusk ? 0 : dayEast;
     renderer.toneMappingExposure = dusk ? 0.85 : dayExposure;
-    for (const material of glazing) material.envMapIntensity = dusk ? 0.16 : 0.72;
+    for (const material of glazing) material.envMapIntensity = dusk ? 0.10 : 0.22;
     for (const material of windows) {
       material.emissive.set(dusk ? '#ffae52' : '#000000');
       material.emissiveIntensity = dusk ? 1.45 : 0;
-      material.opacity = dusk ? 0.63 : 0.31;
+      material.opacity = dusk ? 0.63 : material.name === 'Corner glass' ? 0.42 : 0.31;
     }
     for (const button of modes) button.setAttribute('aria-pressed', button.dataset.mode === mode);
     render();
@@ -194,7 +240,7 @@ async function start() {
   resize();
   setView('Corner');
   renderer.shadowMap.needsUpdate = true;
-  renderer.render(scene, camera);
+  draw();
   viewer.dataset.state = 'ready';
 }
 
